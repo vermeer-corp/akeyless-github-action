@@ -40,14 +40,14 @@ describe('testing secret exports', () => {
 
     // Check if getSecretValue is called with the correct parameters
     expect(api.getSecretValue).toHaveBeenCalledTimes(2);
-    expect(api.getSecretValue).toHaveBeenCalledWith({
+    expect(api.getSecretValue).toHaveBeenCalledWith(expect.objectContaining({
       token: args.akeylessToken,
       names: ["/some/static/secret"],
-    });
-    expect(api.getSecretValue).toHaveBeenCalledWith({
+    }));
+    expect(api.getSecretValue).toHaveBeenCalledWith(expect.objectContaining({
       token: args.akeylessToken,
       names: ["/some2/static2/secret2"],
-    });
+    }));
 
     // Check if core functions are called with the correct values
     expect(core.setSecret).toHaveBeenCalledTimes(3);
@@ -97,14 +97,14 @@ describe('testing secret exports', () => {
 
     // Check if getSecretValue is called with the correct parameters
     expect(api.getSecretValue).toHaveBeenCalledTimes(4);
-    expect(api.getSecretValue).toHaveBeenCalledWith({
+    expect(api.getSecretValue).toHaveBeenCalledWith(expect.objectContaining({
       token: args.akeylessToken,
       names: ["/some/static/secret"],
-    });
-    expect(api.getSecretValue).toHaveBeenCalledWith({
+    }));
+    expect(api.getSecretValue).toHaveBeenCalledWith(expect.objectContaining({
       token: args.akeylessToken,
       names: ["some2/static2/secret2"],
-    });
+    }));
 
     // Check if core functions are called with the correct values
     expect(core.setSecret).toHaveBeenCalledTimes(7);
@@ -152,14 +152,14 @@ describe('testing secret exports', () => {
 
     // Check if getSecretValue is called with the correct parameters
     expect(api.getDynamicSecretValue).toHaveBeenCalledTimes(2);
-    expect(api.getDynamicSecretValue).toHaveBeenCalledWith({
+    expect(api.getDynamicSecretValue).toHaveBeenCalledWith(expect.objectContaining({
       token: args.akeylessToken,
       name: "/some/dynamic/secret",
-    });
-    expect(api.getDynamicSecretValue).toHaveBeenCalledWith({
+    }));
+    expect(api.getDynamicSecretValue).toHaveBeenCalledWith(expect.objectContaining({
       token: args.akeylessToken,
       name: "/some2/dynamic2/secret2",
-    });
+    }));
 
     // Check if core functions are called with the correct values
     expect(core.setSecret).toHaveBeenCalledTimes(3);
@@ -202,21 +202,81 @@ describe('testing secret exports', () => {
 
     // Check if getSecretValue is called with the correct parameters
     expect(api.getRotatedSecretValue).toHaveBeenCalledTimes(2);
-    expect(api.getRotatedSecretValue).toHaveBeenCalledWith({
+    expect(api.getRotatedSecretValue).toHaveBeenCalledWith(expect.objectContaining({
       token: args.akeylessToken,
       names: "/some/rotated/secret",
-    });
-    expect(api.getRotatedSecretValue).toHaveBeenCalledWith({
+    }));
+    expect(api.getRotatedSecretValue).toHaveBeenCalledWith(expect.objectContaining({
       token: args.akeylessToken,
       names: "/some2/rotated2/secret2",
-    });
+    }));
 
-    // Check if core functions are called with the correct values
-    expect(core.setSecret).toHaveBeenCalledTimes(3);
-    expect(core.setOutput).toHaveBeenCalledWith('my_first_secret', {"/some/rotated/secret": 'secret-value-1'});
-    expect(core.setOutput).toHaveBeenCalledWith("my_second_secret", {"/some2/rotated2/secret2": 'secret-value-2'});
-    expect(core.exportVariable).toHaveBeenCalledWith('my_first_secret', {"/some/rotated/secret": 'secret-value-1'});
-    expect(core.exportVariable).toHaveBeenCalledWith('my_second_secret', {"/some2/rotated2/secret2": 'secret-value-2'});
+  // Check if core functions are called with the correct values (strings now)
+  expect(core.setSecret).toHaveBeenCalledTimes(3);
+  expect(core.setOutput).toHaveBeenCalledWith('my_first_secret', 'secret-value-1');
+  expect(core.setOutput).toHaveBeenCalledWith('my_second_secret', 'secret-value-2');
+  expect(core.exportVariable).toHaveBeenCalledWith('my_first_secret', 'secret-value-1');
+  expect(core.exportVariable).toHaveBeenCalledWith('my_second_secret', 'secret-value-2');
+  });
+
+  it('should export rotated secret with parse-json-secrets', async function () {
+    const args = {
+      akeylessToken: "akeylessToken",
+      staticSecrets: undefined,
+      dynamicSecrets: undefined,
+      rotatedSecrets: [
+        {"name":"/some/json/rotated/secret","output-name":"my_first_secret"},
+        {"name":"/some2/json/rotated2/secret2","output-name":"my_second_secret"},
+        {"name":"/fallback/rotated/secret","output-name":"fallback_secret"}
+      ],
+      apiUrl: 'https://api.akeyless.io',
+      exportSecretsToOutputs: true,
+      exportSecretsToEnvironment: true,
+      parseJsonSecrets: true,
+      sshCertificate: undefined,
+      pkiCertificate: undefined
+    }
+    const api = { getRotatedSecretValue: jest.fn() };
+    akeylessApi.api.mockReturnValue(api);
+    // First rotated secret returns JSON string under key
+    api.getRotatedSecretValue.mockResolvedValueOnce({ value: {"/some/json/rotated/secret": '{"username":"user1","password":"pass1"}'}});
+    // Second rotated secret returns JSON string with two fields
+    api.getRotatedSecretValue.mockResolvedValueOnce({ value: {"/some2/json/rotated2/secret2": '{"token":"abc","endpoint":"url"}'}});
+    // Third rotated secret simulates fallback shape without path key; value object contains credentials
+    api.getRotatedSecretValue.mockResolvedValueOnce({ value: {username: "u2", password: "p2"} });
+
+    core.setSecret = jest.fn();
+    core.setOutput = jest.fn();
+    core.exportVariable = jest.fn();
+
+    await secrets.handleExportSecrets(args)
+
+    expect(akeylessApi.api).toHaveBeenCalledWith(args.apiUrl);
+    expect(api.getRotatedSecretValue).toHaveBeenCalledTimes(3);
+    expect(api.getRotatedSecretValue).toHaveBeenCalledWith(expect.objectContaining({
+      token: args.akeylessToken,
+      names: "/some/json/rotated/secret",
+    }));
+    expect(api.getRotatedSecretValue).toHaveBeenCalledWith(expect.objectContaining({
+      token: args.akeylessToken,
+      names: "/some2/json/rotated2/secret2",
+    }));
+    expect(api.getRotatedSecretValue).toHaveBeenCalledWith(expect.objectContaining({
+      token: args.akeylessToken,
+      names: "/fallback/rotated/secret",
+    }));
+
+  // With parseJsonSecrets=true and JSON strings, fields are expanded under derived prefixes, not original output-name.
+  expect(core.setOutput).toHaveBeenCalledWith('SOME_JSON_ROTATED_SECRET_USERNAME', 'user1');
+  expect(core.setOutput).toHaveBeenCalledWith('SOME_JSON_ROTATED_SECRET_PASSWORD', 'pass1');
+  expect(core.setOutput).toHaveBeenCalledWith('SOME2_JSON_ROTATED2_SECRET2_TOKEN', 'abc');
+  expect(core.setOutput).toHaveBeenCalledWith('SOME2_JSON_ROTATED2_SECRET2_ENDPOINT', 'url');
+  const fallbackPrefix = '/fallback/rotated/secret'.replace('/', '').replace(/\//g,'_').toUpperCase();
+  expect(core.setOutput).toHaveBeenCalledWith(`${fallbackPrefix}_USERNAME`, 'u2');
+  expect(core.setOutput).toHaveBeenCalledWith(`${fallbackPrefix}_PASSWORD`, 'p2');
+  // Ensure original output names were not used for JSON expansion
+  expect(core.setOutput).not.toHaveBeenCalledWith('my_first_secret', expect.anything());
+  expect(core.setOutput).not.toHaveBeenCalledWith('my_second_secret', expect.anything());
   });
 
   it('should export ssh certificate secret', async function () {
@@ -261,18 +321,18 @@ describe('testing secret exports', () => {
 
     // Check if getSecretValue is called with the correct parameters
     expect(api.getSSHCertificate).toHaveBeenCalledTimes(2);
-    expect(api.getSSHCertificate).toHaveBeenCalledWith({
+    expect(api.getSSHCertificate).toHaveBeenCalledWith(expect.objectContaining({
       token: args.akeylessToken,
       "cert-issuer-name": "sshCert",
       "cert-username": "ubuntu",
       "public-key-data": "publicKey",
-    });
-    expect(api.getSSHCertificate).toHaveBeenCalledWith({
+    }));
+    expect(api.getSSHCertificate).toHaveBeenCalledWith(expect.objectContaining({
       token: args.akeylessToken,
       "cert-issuer-name": "sshCert2",
       "cert-username": "ubuntu2",
       "public-key-data": "publicKey2",
-    });
+    }));
 
     // Check if core functions are called with the correct values
     expect(core.setSecret).toHaveBeenCalledTimes(3);
@@ -322,16 +382,16 @@ describe('testing secret exports', () => {
 
     // Check if getSecretValue is called with the correct parameters
     expect(api.getPKICertificate).toHaveBeenCalledTimes(2);
-    expect(api.getPKICertificate).toHaveBeenCalledWith({
+    expect(api.getPKICertificate).toHaveBeenCalledWith(expect.objectContaining({
       token: args.akeylessToken,
       "cert-issuer-name": "pkiCert",
       "csr-data-base64": "csr data",
-    });
-    expect(api.getPKICertificate).toHaveBeenCalledWith({
+    }));
+    expect(api.getPKICertificate).toHaveBeenCalledWith(expect.objectContaining({
       token: args.akeylessToken,
       "cert-issuer-name": "pkiCert2",
       "csr-data-base64": "csr data2",
-    });
+    }));
 
     // Check if core functions are called with the correct values
     expect(core.setSecret).toHaveBeenCalledTimes(3);

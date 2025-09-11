@@ -134,7 +134,9 @@ describe('Akeyless authentication', () => {
 
   async function checkParams(token, params) {
     expect(token).toEqual({token: akeylessToken});
-    expect(api.auth).toHaveBeenCalledWith(params);
+  // SDK v5 adds default fields (json, oci-auth-type, gcp-audience placeholder, etc.).
+  // We only assert that required user-specified fields are present.
+  expect(api.auth).toHaveBeenCalledWith(expect.objectContaining(params));
   }
 })
 

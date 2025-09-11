@@ -111,7 +111,19 @@ async function exportRotatedSecrets(akeylessToken, rotatedSecrets, apiUrl, expor
             if (!rotatedSecret) {
                 return
             }
-            setOutput(rotatedSecret.value, rotateParams, exportSecretsToOutputs, exportSecretsToEnvironment, parseJsonSecrets)
+            // SDK returns an object under value. We want the specific secret's value (string) for parsing.
+            let exportedValue;
+            if (rotatedSecret.value && Object.prototype.hasOwnProperty.call(rotatedSecret.value, secretName)) {
+                exportedValue = rotatedSecret.value[secretName];
+            } else {
+                // Fallback: if shape is different (e.g., username/password keys), stringify full value for optional JSON parsing
+                try {
+                    exportedValue = JSON.stringify(rotatedSecret.value);
+                } catch (e) {
+                    exportedValue = rotatedSecret.value; // last resort
+                }
+            }
+            setOutput(exportedValue, rotateParams, exportSecretsToOutputs, exportSecretsToEnvironment, parseJsonSecrets)
         }
     } catch (error) {
         core.debug(`Failed to export rotated secret: ${typeof error === 'object' ? JSON.stringify(error) : error}`);
