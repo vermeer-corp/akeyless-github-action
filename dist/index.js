@@ -225659,8 +225659,9 @@ async function exportRotatedSecrets(akeylessToken, rotatedSecrets, apiUrl, expor
                 names: [secretName]
             });
 
+            core.debug(`[rotated] Fetching rotated secret. requestedName=${secretName}`);
             let rotatedSecret = await api.getRotatedSecretValue(param).catch(error => {
-                core.debug(`getRotatedSecret Failed: ${JSON.stringify(error)}`);
+                core.debug(`[rotated] getRotatedSecretValue call failed name=${secretName} error=${typeof error === 'object' ? JSON.stringify(error) : error}`);
                 core.setFailed(`get rotated secret failed`);
             });
 
@@ -225670,8 +225671,25 @@ async function exportRotatedSecrets(akeylessToken, rotatedSecrets, apiUrl, expor
 
             // FIX: Use the specific secret value (string), not the whole map
             const rotatedValue = rotatedSecret.value && rotatedSecret.value[secretName];
+            try {
+                if (rotatedSecret.value) {
+                    const rotatedKeys = Object.keys(rotatedSecret.value);
+                    core.debug(`[rotated] Retrieved rotated secret container. keysCount=${rotatedKeys.length} containsRequestedKey=${rotatedKeys.includes(secretName)} keysSample=${rotatedKeys.slice(0,5).join(',')}`);
+                } else {
+                    core.debug(`[rotated] Rotated secret response has no 'value' field for name=${secretName}`);
+                }
+                core.debug(`[rotated] rotatedValueType=${typeof rotatedValue} parseJsonSecrets=${parseJsonSecrets}`);
+            } catch(loggingErr) {
+                core.debug(`[rotated] Logging instrumentation failed: ${loggingErr}`);
+            }
             if (rotatedValue === undefined) {
-                core.debug(`Rotated secret response missing expected key ${secretName}: ${JSON.stringify(rotatedSecret)}`);
+                // Avoid logging full secret values; only structural info
+                try {
+                    const structural = rotatedSecret && rotatedSecret.value ? Object.keys(rotatedSecret.value) : [];
+                    core.debug(`[rotated] Missing expected key. name=${secretName} availableKeys=${structural.join(',')}`);
+                } catch(e) {
+                    core.debug(`[rotated] Failed to build structural log for missing key: ${e}`);
+                }
                 core.setFailed('Failed to export rotated secret');
                 return;
             }
@@ -225714,12 +225732,15 @@ async function exportPkiCertificateSecrets(akeylessToken, pkiCertificate, apiUrl
 
 function setOutput(secretValue, params, exportSecretsToOutputs, exportSecretsToEnvironment, parseJsonSecrets) {
     // Only attempt JSON parsing when the secret is a string
+    core.debug(`[setOutput] name=${params['name']} output-name=${params['output-name']} secretType=${typeof secretValue} keyProvided=${params.hasOwnProperty('key')} parseJsonSecrets=${parseJsonSecrets}`);
     if (parseJsonSecrets === true && typeof secretValue === 'string' && !params.hasOwnProperty('key')) {
         const parsedJson = parseJson(secretValue)
         if (parsedJson != null) {
+            core.debug(`[setOutput] Parsed JSON secret. keys=${Object.keys(parsedJson).join(',')}`);
             validateNoDuplicateKeys(parsedJson)
             exportJsonFields(parsedJson, params['name'], params['prefix-json-secrets'], exportSecretsToOutputs, exportSecretsToEnvironment)
         } else {
+            core.debug(`[setOutput] Secret marked for JSON parse but not valid JSON. Exporting raw string.`);
             exportSecretToOutput(params['output-name'], secretValue, exportSecretsToOutputs, exportSecretsToEnvironment)
         }
         return
