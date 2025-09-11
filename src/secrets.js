@@ -113,8 +113,28 @@ async function exportRotatedSecrets(akeylessToken, rotatedSecrets, apiUrl, expor
                 return
             }
 
-            // FIX: Use the specific secret value (string), not the whole map
-            const rotatedValue = rotatedSecret.value && rotatedSecret.value[secretName];
+            // Determine rotated secret value: some API responses return { value: { <fullPath>: "secret" } }
+            // while others return { value: { username: "..", password: "..", expiration_date: ".." } }
+            let rotatedValue = undefined;
+            if (rotatedSecret.value) {
+                if (Object.prototype.hasOwnProperty.call(rotatedSecret.value, secretName)) {
+                    // Original expected shape (map path -> secret string)
+                    rotatedValue = rotatedSecret.value[secretName];
+                } else {
+                    // Fallback: treat the entire value object as the secret payload
+                    // We'll stringify so downstream JSON parsing (parseJsonSecrets) can work uniformly.
+                    if (typeof rotatedSecret.value === 'object') {
+                        core.debug(`[rotated] Path key not found; using whole rotated secret object as payload. topLevelKeys=${Object.keys(rotatedSecret.value).join(',')}`);
+                        try {
+                            rotatedValue = JSON.stringify(rotatedSecret.value);
+                        } catch (e) {
+                            core.debug(`[rotated] Failed to stringify rotated secret object: ${e}`);
+                        }
+                    } else {
+                        rotatedValue = rotatedSecret.value; // Could be string already
+                    }
+                }
+            }
             try {
                 if (rotatedSecret.value) {
                     const rotatedKeys = Object.keys(rotatedSecret.value);
