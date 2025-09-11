@@ -202,21 +202,20 @@ describe('testing secret exports', () => {
 
     // Check if getSecretValue is called with the correct parameters
     expect(api.getRotatedSecretValue).toHaveBeenCalledTimes(2);
-    expect(api.getRotatedSecretValue).toHaveBeenCalledWith({
-      token: args.akeylessToken,
-      names: "/some/rotated/secret",
-    });
-    expect(api.getRotatedSecretValue).toHaveBeenCalledWith({
-      token: args.akeylessToken,
-      names: "/some2/rotated2/secret2",
-    });
+  // The SDK constructs a GetRotatedSecretValue model instance; just assert token and names values
+  const firstCallArg = api.getRotatedSecretValue.mock.calls[0][0];
+  const secondCallArg = api.getRotatedSecretValue.mock.calls[1][0];
+  expect(firstCallArg.token).toBe(args.akeylessToken);
+  expect(secondCallArg.token).toBe(args.akeylessToken);
+  expect(firstCallArg.names).toBe("/some/rotated/secret");
+  expect(secondCallArg.names).toBe("/some2/rotated2/secret2");
 
     // Check if core functions are called with the correct values
     expect(core.setSecret).toHaveBeenCalledTimes(3);
-    expect(core.setOutput).toHaveBeenCalledWith('my_first_secret', {"/some/rotated/secret": 'secret-value-1'});
-    expect(core.setOutput).toHaveBeenCalledWith("my_second_secret", {"/some2/rotated2/secret2": 'secret-value-2'});
-    expect(core.exportVariable).toHaveBeenCalledWith('my_first_secret', {"/some/rotated/secret": 'secret-value-1'});
-    expect(core.exportVariable).toHaveBeenCalledWith('my_second_secret', {"/some2/rotated2/secret2": 'secret-value-2'});
+  expect(core.setOutput).toHaveBeenCalledWith('my_first_secret', 'secret-value-1');
+  expect(core.setOutput).toHaveBeenCalledWith("my_second_secret", 'secret-value-2');
+  expect(core.exportVariable).toHaveBeenCalledWith('my_first_secret', 'secret-value-1');
+  expect(core.exportVariable).toHaveBeenCalledWith('my_second_secret', 'secret-value-2');
   });
 
   it('should export ssh certificate secret', async function () {
