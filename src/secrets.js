@@ -102,78 +102,31 @@ async function exportRotatedSecrets(akeylessToken, rotatedSecrets, apiUrl, expor
                 token: akeylessToken,
                 names: [secretName]
             });
-            // Avoid logging token; only log requested name.
-            core.debug(`[rotatedSecrets] Requesting rotated secret name='${secretName}'`);
 
-            let rotatedSecret;
-            try {
-                rotatedSecret = await api.getRotatedSecretValue(param);
-            } catch (error) {
-                core.debug(`[rotatedSecrets] getRotatedSecretValue API error for '${secretName}': ${typeof error === 'object' ? JSON.stringify(error) : error}`);
-                core.setFailed('Failed to fetch rotated secret');
-                continue; // proceed to next secret instead of aborting all
-            }
+            let rotatedSecret = await api.getRotatedSecretValue(param).catch(error => {
+                core.debug(`getRotatedSecretValue Failed for secret '${secretName}': ${JSON.stringify(error)}`);
+                const errorMessage = error?.body?.error || error?.message || JSON.stringify(error);
+                core.setFailed(`Failed to get rotated secret '${secretName}': ${errorMessage}`);
+                throw error;
+            });
 
             if (!rotatedSecret) {
-                core.debug(`[rotatedSecrets] Empty response object for '${secretName}'`);
-                continue;
+                core.setFailed(`No response received for rotated secret '${secretName}'`);
+                return;
             }
 
-            // Provide a sanitized summary (no secret values) to help debug varying shapes.
-            try {
-                const summary = {
-                    topLevelKeys: Object.keys(rotatedSecret || {}),
-                    hasValueProp: rotatedSecret && Object.prototype.hasOwnProperty.call(rotatedSecret, 'value'),
-                    valueType: rotatedSecret && rotatedSecret.value ? typeof rotatedSecret.value : 'undefined',
-                    valueIsObject: rotatedSecret && rotatedSecret.value && typeof rotatedSecret.value === 'object',
-                    valueKeys: rotatedSecret && rotatedSecret.value && typeof rotatedSecret.value === 'object' ? Object.keys(rotatedSecret.value) : undefined,
-                    containsSecretNameKey: rotatedSecret && rotatedSecret.value && typeof rotatedSecret.value === 'object' ? Object.prototype.hasOwnProperty.call(rotatedSecret.value, secretName) : false,
-                };
-                core.debug(`[rotatedSecrets] Response summary for '${secretName}': ${JSON.stringify(summary)}`);
-            } catch (e) {
-                core.debug(`[rotatedSecrets] Failed to build response summary for '${secretName}': ${e.message}`);
+            let secretValue = rotatedSecret.value;
+            
+            if (parseJsonSecrets && typeof secretValue === 'object' && secretValue !== null) {
+                secretValue = JSON.stringify(secretValue);
             }
-
-            // SDK returns an object under value. We want the specific secret's value (string) for parsing.
-            let exportedValue;
-            const hasDirectKey = rotatedSecret.value && Object.prototype.hasOwnProperty.call(rotatedSecret.value, secretName);
-            if (hasDirectKey) {
-                exportedValue = rotatedSecret.value[secretName];
-                if (exportedValue && typeof exportedValue === 'string') {
-                    core.debug(`[rotatedSecrets] Using direct string value for '${secretName}' (length=${exportedValue.length})`);
-                } else {
-                    core.debug(`[rotatedSecrets] Direct key for '${secretName}' exists but value type='${typeof exportedValue}'`);
-                }
-            } else {
-                // Fallback: if shape is different (e.g., username/password keys), stringify full value for optional JSON parsing
-                core.debug(`[rotatedSecrets] Falling back to serializing entire value object for '${secretName}'`);
-                try {
-                    exportedValue = JSON.stringify(rotatedSecret.value);
-                } catch (e) {
-                    core.debug(`[rotatedSecrets] JSON stringify fallback failed for '${secretName}': ${e.message}`);
-                    exportedValue = rotatedSecret.value; // last resort
-                }
-            }
-
-            // Final debug before exporting (do not log actual secret contents)
-            if (typeof exportedValue === 'string') {
-                core.debug(`[rotatedSecrets] Prepared export value for '${secretName}' as string length=${exportedValue.length}`);
-            } else if (exportedValue && typeof exportedValue === 'object') {
-                core.debug(`[rotatedSecrets] Prepared export value for '${secretName}' as object keys=${Object.keys(exportedValue).join(',')}`);
-            } else {
-                core.debug(`[rotatedSecrets] Prepared export value for '${secretName}' type='${typeof exportedValue}'`);
-            }
-
-            try {
-                setOutput(exportedValue, rotateParams, exportSecretsToOutputs, exportSecretsToEnvironment, parseJsonSecrets)
-            } catch (e) {
-                core.debug(`[rotatedSecrets] setOutput failed for '${secretName}': ${e.message}`);
-                core.setFailed('Failed to export rotated secret');
-            }
+            
+            setOutput(secretValue, rotateParams, exportSecretsToOutputs, exportSecretsToEnvironment, parseJsonSecrets)
         }
     } catch (error) {
-        core.debug(`Failed to export rotated secret: ${typeof error === 'object' ? JSON.stringify(error) : error}`);
-        core.setFailed('Failed to export rotated secret');
+        core.debug(`Failed to export rotated secret '${secretName}': ${typeof error === 'object' ? JSON.stringify(error) : error}`);
+        const errorMessage = error?.body?.error || error?.message || 'Unknown error';
+        core.setFailed(`Failed to export rotated secret '${secretName}': ${errorMessage}`);
     }
 }
 
@@ -284,12 +237,20 @@ function validateNoDuplicateKeys(parsedJson) {
 }
 
 function parseJson(jsonString) {
-    try {
-        const parsedJson = JSON.parse(jsonString);
-        return parsedJson;
-    } catch (e) {
-        return null;
+    if (typeof jsonString === 'object' && jsonString !== null) {
+        return jsonString;
     }
+    
+    if (typeof jsonString === 'string') {
+        try {
+            const parsedJson = JSON.parse(jsonString);
+            return parsedJson;
+        } catch (e) {
+            return null;
+        }
+    }
+    
+    return null;
 }
 
 async function handleCreateSecrets(args) {
